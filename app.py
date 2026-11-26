@@ -1,6 +1,5 @@
 # ============================================================
 # 서울시 3대 업종 상권분석 스트림릿 웹앱
-# (403 에러 없는 Plotly open-street-map 완벽 적용 버전)
 # ============================================================
 import pandas as pd
 import plotly.express as px
@@ -8,6 +7,20 @@ import plotly.graph_objects as go
 import streamlit as st
 
 st.set_page_config(page_title="서울 3대 업종 상권분석", page_icon="📊", layout="wide")
+
+# 크롬 자동 번역 막기 (페이지가 한국어라고 알려주기)
+import streamlit.components.v1 as components
+JS = """
+const doc = window.parent.document;
+doc.documentElement.lang = 'ko';
+doc.documentElement.setAttribute('translate', 'no');
+doc.documentElement.classList.add('notranslate');
+const meta = doc.createElement('meta');
+meta.name = 'google'; meta.content = 'notranslate';
+doc.head.appendChild(meta);
+"""
+TAG = "script"
+components.html(f"<{TAG}>{JS}</{TAG}>", height=0)
 
 BIZ = ["부동산 중개업", "의류 소매업", "음식점업"]
 COLOR = {"부동산 중개업": "#2a78d4", "의류 소매업": "#d6457a", "음식점업": "#e08a1e"}
@@ -23,7 +36,7 @@ def load_data():
 try:
     store, rank = load_data()
 except FileNotFoundError:
-    st.error("CSV 파일이 없어요. 이전 단계 코드를 먼저 실행해서 "
+    st.error("CSV 파일이 없어요. 프롬프트 2, 3 코드를 먼저 실행해서 "
              "'서울시_3대업종_전처리.csv', '서울시_업종별_자치구_분석.csv'를 만들어 주세요.")
     st.stop()
 
@@ -71,7 +84,7 @@ else:
     t = r.sort_values("점포수")
     fig = go.Figure(go.Bar(x=t["점포수"], y=t["시군구명"], orientation="h",
                            marker_color=[COLOR[biz] if x <= 3 else GRAY for x in t["순위"]],
-                           text=t["점포수"].map("{:,.0f}".format), textposition="outside",
+                           text=t["점포수"].map("{:,}".format), textposition="outside",
                            cliponaxis=False))
     fig.update_layout(height=720, xaxis_title="점포 수", plot_bgcolor="white",
                       margin=dict(l=10, r=50, t=20, b=30))
@@ -94,7 +107,7 @@ else:
                              margin=dict(l=10, r=40, t=10, b=30))
             c2.plotly_chart(f2, use_container_width=True)
 
-    # 4) 지도 (403 Forbidden 에러가 전혀 없는 px.scatter_mapbox open-street-map 버전)
+    # 4) 지도 (점 위에 마우스를 올리면 점포 이름이 보여요)
     st.subheader("점포 위치 지도")
     only_top3 = st.checkbox("TOP 3 자치구만 보기", value=False)
     m = s.dropna(subset=["위도", "경도"])
@@ -102,14 +115,14 @@ else:
         m = m[m["시군구명"].isin(r.head(3)["시군구명"])]
     if len(m) > 5000:
         m = m.sample(5000, random_state=42)
-    
-    fig_map = px.scatter_mapbox(m, lat="위도", lon="경도", 
-                                 hover_name="상호명",
-                                 hover_data={"시군구명": True, "행정동명": True, "위도": False, "경도": False},
-                                 zoom=10, height=600, opacity=0.6)
-    fig_map.update_traces(marker=dict(color=COLOR[biz], size=6))
-    fig_map.update_layout(mapbox_style="open-street-map",
-                          margin=dict(l=0, r=0, t=0, b=0))
-    
+    NEW_MAP = hasattr(px, "scatter_map")          # plotly 버전에 따라 함수 이름이 달라요
+    map_func = px.scatter_map if NEW_MAP else px.scatter_mapbox
+    fig_map = map_func(m, lat="위도", lon="경도", hover_name="상호명",
+                       hover_data={"시군구명": True, "행정동명": True,
+                                   "위도": False, "경도": False},
+                       color_discrete_sequence=[COLOR[biz]],
+                       zoom=10, height=600, opacity=0.6)
+    style_key = "map_style" if NEW_MAP else "mapbox_style"
+    fig_map.update_layout(**{style_key: "carto-positron"}, margin=dict(l=0, r=0, t=0, b=0))
     st.plotly_chart(fig_map, use_container_width=True)
-    st.caption(f"표시된 점포 수: {len(m):,}개 (최대 5,000개 임의 추출)")
+    st.caption(f"표시한 점포: {len(m):,}개 (많으면 5,000개만 무작위로 표시)")
